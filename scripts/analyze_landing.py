@@ -294,8 +294,33 @@ def analyze_landing(
     return result
 
 
+NOT_ASSESSED = "NOT_ASSESSED"
+
+# Canonical grade keys. Emitted in full when the page could not be fetched so
+# downstream consumers always receive a consistent shape.
+GRADE_KEYS = (
+    "G59_mobile_speed",
+    "G60_relevance",
+    "G61_schema",
+    "cta_above_fold",
+    "mobile_responsive",
+    "form_friction",
+)
+
+
 def grade_landing(result: dict) -> dict:
-    """Grade landing page quality based on ad audit criteria."""
+    """Grade landing page quality based on ad audit criteria.
+
+    A failed fetch is missing evidence, not a failing landing page. When
+    ``result["error"]`` is set the page was never successfully loaded, so the
+    result skeleton still holds its default ``None`` values. Grading those
+    directly reports every check as FAIL for a page that was never seen, which
+    can place an all-FAIL audit in front of a client. Report NOT_ASSESSED
+    instead and let the caller decide.
+    """
+    if result.get("error"):
+        return {key: NOT_ASSESSED for key in GRADE_KEYS}
+
     grades = {}
 
     # G59: Mobile speed (LCP)
@@ -371,12 +396,20 @@ def main():
     grades = grade_landing(result)
 
     if args.json:
-        output = {**result, "grades": grades}
+        output = {**result, "grades": grades, "assessed": not result.get("error")}
         print(json.dumps(output, indent=2))
     else:
         print("Landing Page Quality Analysis")
         print("=" * 50)
         print(f"\nURL: {result['url']}")
+
+        if result["error"]:
+            print("\n" + "!" * 50)
+            print("PAGE NOT FETCHED - NO CHECKS WERE PERFORMED")
+            print(f"Reason: {result['error']}")
+            print("Every grade below is NOT_ASSESSED. This is missing evidence,")
+            print("not a failing landing page. Do not report it as a failure.")
+            print("!" * 50)
 
         print("\nPerformance:")
         lcp = result["performance"]["lcp_ms"]
